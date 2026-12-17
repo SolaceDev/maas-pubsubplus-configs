@@ -191,6 +191,38 @@ class SempClientTest {
     }
 
     @Test
+    void getCollection_laterPageWithErrorObjectOnly_fails() throws IOException {
+        String errorOnly = "{\"meta\":{\"error\":{\"code\":-1,\"status\":\"SERVICE_UNAVAILABLE\"}}}";
+        SempClient client = clientServing(() -> new String[]{pageWithNext("q1", "p2"), errorOnly});
+
+        SolConfigException e = assertThrows(SolConfigException.class,
+                () -> client.getCollectionWithAbsoluteUri(collectionUri(client)));
+
+        assertTrue(e.getMessage().contains("error=SERVICE_UNAVAILABLE"), e.getMessage());
+    }
+
+    @Test
+    void getCollection_laterPageWithErrorCodeOnly_fails() throws IOException {
+        SempClient client = clientServing(() -> new String[]{pageWithNext("q1", "p2"), "{\"meta\":{\"responseCode\":500}}"});
+
+        SolConfigException e = assertThrows(SolConfigException.class,
+                () -> client.getCollectionWithAbsoluteUri(collectionUri(client)));
+
+        assertTrue(e.getMessage().contains("responseCode=500"), e.getMessage());
+    }
+
+    @Test
+    void getCollection_laterPageWithoutMeta_fails() throws IOException {
+        SempClient client = clientServing(() -> new String[]{pageWithNext("q1", "p2"), "{}"});
+
+        SolConfigException e = assertThrows(SolConfigException.class,
+                () -> client.getCollectionWithAbsoluteUri(collectionUri(client)));
+
+        assertTrue(e.getMessage().contains("page 2"), e.getMessage());
+        assertTrue(e.getMessage().contains("responseCode=none, error=none"), e.getMessage());
+    }
+
+    @Test
     void getCollection_errorOnFirstPage_isSkippedAsBefore() throws IOException {
         SempClient client = clientServing(() -> new String[]{ERROR_503});
 

@@ -189,11 +189,14 @@ public class SempClient {
     }
 
     /**
-     * If the collection is large, this method will follow the "nextPageUri" field
-     * in the response to continually fetch all results.
+     * Fetches every page of a collection by following the "nextPageUri" field of each response.
+     * <p>
+     * A page after the first that is a SEMP error ({@code meta.error}, a response code of 400 or more,
+     * or no {@code meta} at all) fails through {@link Utils#errPrintlnAndExit} instead of returning a
+     * partial collection. An error on the first page is treated as an empty collection, as before.
      *
      * @param absUri MUST be a collection path
-     * @return a SempRespone with all data and links from the absUri
+     * @return a SempResponse with the data and links of every page
      */
     public SempResponse getCollectionWithAbsoluteUri(String absUri) {
         List<SempResponse> responseList = new LinkedList<>();
@@ -204,11 +207,12 @@ public class SempClient {
             SempResponse resp = SempResponse.ofString(sendWithAbsoluteURI("GET", pageUri, null));
             // A first-page error keeps the existing skip; a later one would silently truncate the collection.
             if (!responseList.isEmpty() && isErrorResponse(resp)) {
-                SempMeta meta = resp.getMeta();
+                Optional<SempMeta> meta = Optional.ofNullable(resp.getMeta());
                 Utils.errPrintlnAndExit((Exception) null,
-                        "SEMP error on page %d of GET %s (responseCode=%d, error=%s), refusing to return a partial collection",
-                        responseList.size() + 1, sanitizeUri(pageUri), meta.getResponseCode(),
-                        Optional.ofNullable(meta.getError()).map(SempMeta.SempError::getStatus).orElse("none"));
+                        "SEMP error on page %d of GET %s (responseCode=%s, error=%s), refusing to return a partial collection",
+                        responseList.size() + 1, sanitizeUri(pageUri),
+                        meta.map(SempMeta::getResponseCode).map(String::valueOf).orElse("none"),
+                        meta.map(SempMeta::getError).map(SempMeta.SempError::getStatus).orElse("none"));
             }
             responseList.add(resp);
             nextPageUri = resp.getNextPageUri();
@@ -220,7 +224,7 @@ public class SempClient {
 
     private static boolean isErrorResponse(SempResponse resp) {
         SempMeta meta = resp.getMeta();
-        return meta != null && (meta.getError() != null || meta.getResponseCode() >= 400);
+        return meta == null || meta.getError() != null || meta.getResponseCode() >= 400;
     }
 
     /**
