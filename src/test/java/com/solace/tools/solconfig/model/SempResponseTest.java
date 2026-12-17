@@ -1,6 +1,17 @@
 package com.solace.tools.solconfig.model;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.solace.tools.solconfig.Utils;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -9,6 +20,31 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SempResponseTest {
+
+    private final Logger utilsLogger = (Logger) LoggerFactory.getLogger(Utils.class);
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private Level previousLevel;
+
+    @BeforeEach
+    void attachAppender() {
+        previousLevel = utilsLogger.getLevel();
+        utilsLogger.setLevel(Level.INFO);
+        appender.start();
+        utilsLogger.addAppender(appender);
+    }
+
+    @AfterEach
+    void detachAppender() {
+        utilsLogger.detachAppender(appender);
+        utilsLogger.setLevel(previousLevel);
+    }
+
+    private List<String> warnings() {
+        return appender.list.stream()
+                .filter(e -> e.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .collect(Collectors.toList());
+    }
 
     private static final String FULL_RESPONSE = "{" +
             "\"data\":[{\"queueName\":\"q1\"},{\"queueName\":\"q2\"}]," +
@@ -156,5 +192,43 @@ class SempResponseTest {
 
         assertTrue(resp.getNextPageUri().isPresent());
         assertEquals("https://broker/SEMP/v2/config/page2", resp.getNextPageUri().get());
+    }
+
+    @Test
+    void ofString_errorResponseWithoutData_warnsWithCodeErrorAndSanitizedUri() {
+        String errorPage = "{\"meta\":{\"responseCode\":503," +
+                "\"error\":{\"code\":-1,\"status\":\"SERVICE_UNAVAILABLE\",\"description\":\"busy\"}," +
+                "\"request\":{\"method\":\"GET\",\"uri\":\"https://broker/SEMP/v2/config/msgVpns/v1/queues?cursor=p2&opaquePassword=s3cret\"}}}";
+
+        SempResponse.ofString(errorPage);
+
+        List<String> warnings = warnings();
+        assertEquals(1, warnings.size());
+        String warning = warnings.get(0);
+        assertTrue(warning.contains("responseCode=503"), warning);
+        assertTrue(warning.contains("error=SERVICE_UNAVAILABLE"), warning);
+        assertTrue(warning.contains("/msgVpns/v1/queues?cursor=p2"), warning);
+        assertFalse(warning.contains("s3cret"), warning);
+    }
+
+    @Test
+    void ofString_noDataAndNoMeta_warnsWithNone() {
+        SempResponse.ofString("{}");
+
+        assertEquals(List.of("SEMP response has no data, skipping it: responseCode=none, error=none, uri=none"), warnings());
+    }
+
+    @Test
+    void ofString_dataPresent_doesNotWarn() {
+        SempResponse.ofString(FULL_RESPONSE);
+
+        assertTrue(warnings().isEmpty());
+    }
+
+    @Test
+    void ofString_emptyDataArray_doesNotWarn() {
+        SempResponse.ofString("{\"data\":[],\"links\":[],\"meta\":{\"responseCode\":200}}");
+
+        assertTrue(warnings().isEmpty());
     }
 }

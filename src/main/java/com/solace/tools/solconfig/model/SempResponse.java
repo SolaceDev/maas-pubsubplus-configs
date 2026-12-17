@@ -28,12 +28,23 @@ public class SempResponse {
             resp.data = parsedData != null ? parsedData : new LinkedList<>();
             resp.links = parsedLinks != null ? parsedLinks : new LinkedList<>();
             resp.meta = SempMeta.ofJsonNode(node.get("meta"));
+            if (parsedData == null) {
+                warnNoData(resp.meta);
+            }
         } catch (JsonProcessingException e) {
             Utils.errPrintlnAndExit(e,
                     "Unable to convert below string into SempResponse structure!%n%s",
                     content);
         }
         return resp;
+    }
+
+    private static void warnNoData(SempMeta meta) {
+        Optional<SempMeta> m = Optional.ofNullable(meta);
+        Utils.warn("SEMP response has no data, skipping it: responseCode=%s, error=%s, uri=%s",
+                m.map(SempMeta::getResponseCode).map(String::valueOf).orElse("none"),
+                m.map(SempMeta::getError).map(SempMeta.SempError::getStatus).orElse("none"),
+                m.map(SempMeta::getRequest).map(SempMeta.SempRequest::getUri).map(Utils::sanitizeUrl).orElse("none"));
     }
 
     public Optional<String> getNextPageUri(){

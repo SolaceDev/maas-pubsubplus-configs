@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 ### Fixed
+- fix: NPE in backup when a SEMP collection page has no data; the page is now skipped with a WARN naming the response code, error and URI (DATAGO-131819)
 - fix: log transient SEMP retry errors at WARN, naming the method and resource path (DATAGO-131351)
 - fix: don't treat subscriptions start with "#" as reserved Object
 - fix: retry the POST action if its dependencies are not found

@@ -94,7 +94,7 @@ public class Commander {
                 List<Map<String, Object>> data = sempResponse.getData();
                 List<Map<String, String>> links = sempResponse.getLinks();
                 for (int i = 0; i < data.size(); i++) {
-                    ConfigObject child = configObject.addChild(collectionName, data.get(i));
+                    var child = configObject.addChild(collectionName, data.get(i));
                     getChildrenRecursively(child, links.get(i));
                 }
             });
