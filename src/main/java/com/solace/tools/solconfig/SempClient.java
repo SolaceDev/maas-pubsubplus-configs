@@ -189,29 +189,56 @@ public class SempClient {
     }
 
     /**
-     * If the collection is large, this method will follow the "nextPageUri" field
-     * in the response to continually fetch all results.
+     * Fetches every page of a collection by following the "nextPageUri" field of each response.
+     * <p>
+     * A page after the first that is a SEMP error ({@code meta.error}, a response code of 400 or more,
+     * or no {@code meta} at all) fails through {@link Utils#errPrintlnAndExit} instead of returning a
+     * partial collection. An error on the first page is treated as an empty collection, as before.
      *
      * @param absUri MUST be a collection path
-     * @return a SempRespone with all data and links from the absUri
+     * @return a SempResponse with the data and links of every page
      */
     public SempResponse getCollectionWithAbsoluteUri(String absUri) {
         List<SempResponse> responseList = new LinkedList<>();
         String initialUri = uriAddPaginationCount(absUri);
         Optional<String> nextPageUri = Optional.of(initialUri);
         while (nextPageUri.isPresent()) {
-            SempResponse resp = SempResponse.ofString(sendWithAbsoluteURI("GET", uriAddOpaquePassword(nextPageUri.get()), null));
+            String pageUri = uriAddOpaquePassword(nextPageUri.get());
+            SempResponse resp = SempResponse.ofString(sendWithAbsoluteURI("GET", pageUri, null));
+            // A first-page error keeps the existing skip; a later one would silently truncate the collection.
+            if (!responseList.isEmpty() && isErrorResponse(resp)) {
+                Optional<SempMeta> meta = Optional.ofNullable(resp.getMeta());
+                Utils.errPrintlnAndExit((Exception) null,
+                        "SEMP error on page %d of GET %s (responseCode=%s, error=%s), refusing to return a partial collection",
+                        responseList.size() + 1, sanitizeUri(pageUri),
+                        meta.map(SempMeta::getResponseCode).map(String::valueOf).orElse("none"),
+                        meta.map(SempMeta::getError).map(SempMeta.SempError::getStatus).orElse("none"));
+            }
             responseList.add(resp);
             nextPageUri = resp.getNextPageUri();
         }
         // Combine all paging results into one SempResponse
-        var result = responseList.stream().reduce((r1, r2) -> {
-            r1.getData().addAll(r2.getData());
-            r1.getLinks().addAll(r2.getLinks());
-            r1.setMeta(r2.getMeta());
-            return r1;
-        });
+        Optional<SempResponse> result = responseList.stream().reduce(SempClient::mergeResponses);
         return result.orElse(null);
+    }
+
+    private static boolean isErrorResponse(SempResponse resp) {
+        SempMeta meta = resp.getMeta();
+        return meta == null || meta.getError() != null || meta.getResponseCode() >= 400;
+    }
+
+    /**
+     * Merge {@code page} into {@code acc} by appending data and links and overwriting
+     * meta when present. {@link SempResponse} guarantees non-null {@code data} and
+     * {@code links}, so no null checks are needed here.
+     *
+     * @return the mutated accumulator {@code acc}
+     */
+    static SempResponse mergeResponses(SempResponse acc, SempResponse page) {
+        acc.getData().addAll(page.getData());
+        acc.getLinks().addAll(page.getLinks());
+        Optional.ofNullable(page.getMeta()).ifPresent(acc::setMeta);
+        return acc;
     }
 
     public String buildAbsoluteUri(String resourcePath) {
