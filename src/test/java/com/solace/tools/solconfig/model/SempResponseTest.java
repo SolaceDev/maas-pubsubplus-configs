@@ -215,7 +215,7 @@ class SempResponseTest {
     void ofString_noDataAndNoMeta_warnsWithNone() {
         SempResponse.ofString("{}");
 
-        assertEquals(List.of("SEMP response has no data, skipping it: responseCode=none, error=none, uri=none"), warnings());
+        assertEquals(List.of("SEMP response has no data: responseCode=none, error=none, uri=none"), warnings());
     }
 
     @Test

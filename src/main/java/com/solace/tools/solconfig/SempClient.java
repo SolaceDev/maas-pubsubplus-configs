@@ -200,13 +200,27 @@ public class SempClient {
         String initialUri = uriAddPaginationCount(absUri);
         Optional<String> nextPageUri = Optional.of(initialUri);
         while (nextPageUri.isPresent()) {
-            SempResponse resp = SempResponse.ofString(sendWithAbsoluteURI("GET", uriAddOpaquePassword(nextPageUri.get()), null));
+            String pageUri = uriAddOpaquePassword(nextPageUri.get());
+            SempResponse resp = SempResponse.ofString(sendWithAbsoluteURI("GET", pageUri, null));
+            // A first-page error keeps the existing skip; a later one would silently truncate the collection.
+            if (!responseList.isEmpty() && isErrorResponse(resp)) {
+                SempMeta meta = resp.getMeta();
+                Utils.errPrintlnAndExit((Exception) null,
+                        "SEMP error on page %d of GET %s (responseCode=%d, error=%s), refusing to return a partial collection",
+                        responseList.size() + 1, sanitizeUri(pageUri), meta.getResponseCode(),
+                        Optional.ofNullable(meta.getError()).map(SempMeta.SempError::getStatus).orElse("none"));
+            }
             responseList.add(resp);
             nextPageUri = resp.getNextPageUri();
         }
         // Combine all paging results into one SempResponse
         Optional<SempResponse> result = responseList.stream().reduce(SempClient::mergeResponses);
         return result.orElse(null);
+    }
+
+    private static boolean isErrorResponse(SempResponse resp) {
+        SempMeta meta = resp.getMeta();
+        return meta != null && (meta.getError() != null || meta.getResponseCode() >= 400);
     }
 
     /**
